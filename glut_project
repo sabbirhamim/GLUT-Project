@@ -1,0 +1,514 @@
+#include <GL/glut.h>
+#include <math.h>
+#define PI 3.1416
+
+//    GLOBAL VARIABLES
+float boatX[3] = {-120, -10, 80};
+float boatY[3] = {-10, 5, 15};
+
+float waveOffset = 0.0f;
+
+bool isNight = false;
+
+float cloudX = -100;
+float birdX = -100;
+
+float sunX = -80;
+float moonX = -80;
+
+// Cycle position (x only, y is fixed on road)
+float cycleX = 0.0f;
+
+
+//    LINE DRAWING FUNCTION (DDA)
+void drawLineDDA(float x1, float y1, float x2, float y2)
+{
+    glBegin(GL_LINES);
+    glVertex2f(x1, y1);
+    glVertex2f(x2, y2);
+    glEnd();
+}
+
+//    LINE DRAWING FUNCTION (Bresenham)
+void drawLineBresenham(int x1, int y1, int x2, int y2)
+{
+    int dx = abs(x2 - x1);
+    int dy = abs(y2 - y1);
+    int sx = (x1 < x2) ? 1 : -1;
+    int sy = (y1 < y2) ? 1 : -1;
+    int err = dx - dy;
+
+    glBegin(GL_POINTS);
+    while (1)
+    {
+        glVertex2i(x1, y1);
+        if (x1 == x2 && y1 == y2) break;
+        int e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x1 += sx; }
+        if (e2 <  dx) { err += dx; y1 += sy; }
+    }
+    glEnd();
+}
+
+
+//     CIRCLE DRAWING FUNCTION
+void drawCircle(float x, float y, float r)
+{
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(x, y);
+
+    for (int i = 0; i <= 100; i++) {
+        float angle = 2 * PI * i / 100;
+        float dx = r * cos(angle);
+        float dy = r * sin(angle);
+        glVertex2f(x + dx, y + dy);
+    }
+    glEnd();
+}
+
+
+//     FILLED, SMOOTH MIDPOINT CIRCLE DRAWING FOR SUN
+void drawSunMidpoint(float xc, float yc, int r)
+{
+    const int MAX_PTS = 2000;
+    float bx[MAX_PTS], by[MAX_PTS];
+    int count = 0;
+
+    int x = 0;
+    int y = r;
+    int p = 1 - r;
+
+    while (x <= y && count + 8 < MAX_PTS)
+    {
+        bx[count]     = xc + x; by[count++]     = yc + y;
+        bx[count]     = xc - x; by[count++]     = yc + y;
+        bx[count]     = xc + x; by[count++]     = yc - y;
+        bx[count]     = xc - x; by[count++]     = yc - y;
+        bx[count]     = xc + y; by[count++]     = yc + x;
+        bx[count]     = xc - y; by[count++]     = yc + x;
+        bx[count]     = xc + y; by[count++]     = yc - x;
+        bx[count]     = xc - y; by[count++]     = yc - x;
+
+        x++;
+        if (p < 0)
+            p += 2 * x + 1;
+        else
+        {
+            y--;
+            p += 2 * (x - y) + 1;
+        }
+    }
+
+    for (int i = 1; i < count; i++)
+    {
+        float px = bx[i], py = by[i];
+        float ang = atan2(py - yc, px - xc);
+        int j = i - 1;
+        while (j >= 0)
+        {
+            float aj = atan2(by[j] - yc, bx[j] - xc);
+            if (aj <= ang) break;
+            bx[j + 1] = bx[j];
+            by[j + 1] = by[j];
+            j--;
+        }
+        bx[j + 1] = px;
+        by[j + 1] = py;
+    }
+
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(xc, yc);
+    for (int i = 0; i < count; i++)
+        glVertex2f(bx[i], by[i]);
+    glVertex2f(bx[0], by[0]);
+    glEnd();
+}
+
+
+//    DRAW MOUNTAINS
+void drawMountains()
+{
+    if (isNight) glColor3f(0.15f, 0.18f, 0.35f);
+    else glColor3f(0.55f, 0.65f, 0.75f);
+
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-90, 22);
+    glVertex2f(-40, 65);
+    glVertex2f(10, 22);
+
+    glVertex2f(-10, 22);
+    glVertex2f(45, 75);
+    glVertex2f(100, 22);
+    glEnd();
+
+    if (isNight) glColor3f(0.10f, 0.12f, 0.25f);
+    else glColor3f(0.45f, 0.55f, 0.65f);
+
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-40, 22);
+    glVertex2f(5, 55);
+    glVertex2f(50, 22);
+    glEnd();
+}
+
+
+//     DRAW HOUSE
+void drawHouse(float x, float y)
+{
+    glColor3f(0.90f, 0.60f, 0.40f);
+    glBegin(GL_POLYGON);
+    glVertex2f(x - 14, y);
+    glVertex2f(x + 14, y);
+    glVertex2f(x + 14, y + 18);
+    glVertex2f(x - 14, y + 18);
+    glEnd();
+
+    glColor3f(0.70f, 0.10f, 0.10f);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(x - 17, y + 18);
+    glVertex2f(x, y + 30);
+    glVertex2f(x + 17, y + 18);
+    glEnd();
+
+    glColor3f(0.40f, 0.20f, 0.00f);
+    glBegin(GL_POLYGON);
+    glVertex2f(x - 3, y);
+    glVertex2f(x + 3, y);
+    glVertex2f(x + 3, y + 8);
+    glVertex2f(x - 3, y + 8);
+    glEnd();
+
+    if (isNight) glColor3f(1.0f, 1.0f, 0.2f);
+    else glColor3f(0.55f, 0.80f, 1.0f);
+
+    glBegin(GL_POLYGON);
+    glVertex2f(x - 10, y + 7);
+    glVertex2f(x - 5, y + 7);
+    glVertex2f(x - 5, y + 13);
+    glVertex2f(x - 10, y + 13);
+    glEnd();
+
+    glBegin(GL_POLYGON);
+    glVertex2f(x + 5, y + 7);
+    glVertex2f(x + 10, y + 7);
+    glVertex2f(x + 10, y + 13);
+    glVertex2f(x + 5, y + 13);
+    glEnd();
+}
+
+
+//      DRAW TREE
+void drawTree(float x, float y)
+{
+    glColor3f(0.45f, 0.25f, 0.05f);
+    glBegin(GL_POLYGON);
+    glVertex2f(x - 2, y);
+    glVertex2f(x + 2, y);
+    glVertex2f(x + 2, y + 10);
+    glVertex2f(x - 2, y + 10);
+    glEnd();
+
+    glColor3f(0.0f, 0.6f, 0.0f);
+    drawCircle(x, y + 15, 6);
+    drawCircle(x - 4, y + 12, 5);
+    drawCircle(x + 4, y + 12, 5);
+}
+
+
+//       DRAW CLOUD
+void drawCloud(float x, float y)
+{
+    glColor3f(1, 1, 1);
+    drawCircle(x, y, 6);
+    drawCircle(x + 6, y + 2, 5);
+    drawCircle(x - 6, y + 2, 5);
+}
+
+
+//       DRAW BIRD
+void drawBird(float x, float y)
+{
+    glColor3f(0, 0, 0);
+    drawLineDDA(x, y, x + 3, y + 2);
+    drawLineDDA(x + 3, y + 2, x + 6, y);
+}
+
+
+//      DRAW BOAT
+void drawBoat()
+{
+    glColor3f(0.7f, 0.25f, 0.10f);
+    glBegin(GL_POLYGON);
+    glVertex2f(-14, -5);
+    glVertex2f(14, -5);
+    glVertex2f(18, 0);
+    glVertex2f(-18, 0);
+    glEnd();
+}
+
+
+//     DRAW STARS
+void drawStars() {
+    glColor3f(1, 1, 1);
+
+    drawCircle(-90, 90, 1);
+    drawCircle(-75, 80, 1);
+    drawCircle(-60, 95, 1);
+    drawCircle(-45, 85, 1);
+    drawCircle(-30, 92, 1);
+    drawCircle(-15, 78, 1);
+    drawCircle(0, 88, 1);
+    drawCircle(15, 96, 1);
+    drawCircle(30, 82, 1);
+    drawCircle(45, 91, 1);
+    drawCircle(60, 77, 1);
+    drawCircle(75, 89, 1);
+    drawCircle(90, 94, 1);
+    drawCircle(-82, 73, 1);
+    drawCircle(-20, 74, 1);
+    drawCircle(22, 76, 1);
+    drawCircle(55, 72, 1);
+    drawCircle(88, 79, 1);
+}
+
+// ===== SIMPLE CYCLE (WHEELS WITH drawCircle) =====
+void drawCycle(float x, float y) {
+    glColor3f(1.0f, 1.0f, 1.0f);  // white
+
+    float wheelRadius = 8.0f;
+    float wheelY      = y - 5.0f;
+    float leftWX      = x - 14.0f;
+    float rightWX     = x + 14.0f;
+
+    // Wheels
+    drawCircle(leftWX, wheelY, wheelRadius);
+    drawCircle(rightWX, wheelY, wheelRadius);
+
+    float frameTopY = wheelY + wheelRadius + 4.0f;
+
+    // U-frame
+    glBegin(GL_LINES);
+    glVertex2f(leftWX,  frameTopY);
+    glVertex2f(rightWX, frameTopY);
+    glEnd();
+
+    glBegin(GL_LINES);
+    glVertex2f(leftWX, frameTopY);
+    glVertex2f(leftWX, wheelY);
+    glEnd();
+
+    glBegin(GL_LINES);
+    glVertex2f(rightWX, frameTopY);
+    glVertex2f(rightWX, wheelY);
+    glEnd();
+
+    // T-handlebar
+    float hbX        = x;
+    float stemBottom = frameTopY;
+    float stemTop    = frameTopY + 6.0f;
+
+    glBegin(GL_LINES);
+    glVertex2f(hbX, stemBottom);
+    glVertex2f(hbX, stemTop);
+    glEnd();
+
+    glBegin(GL_LINES);
+    glVertex2f(hbX - 6.0f, stemTop);
+    glVertex2f(hbX + 6.0f, stemTop);
+    glEnd();
+}
+
+
+//      DISPLAY FUNCTION
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    // Draw sky
+    if (isNight) glColor3f(0.03f, 0.03f, 0.18f);
+    else glColor3f(0.45f, 0.75f, 1.0f);
+
+    glBegin(GL_POLYGON);
+    glVertex2f(-100, 25);
+    glVertex2f(100, 25);
+    glVertex2f(100, 100);
+    glVertex2f(-100, 100);
+    glEnd();
+
+    // Draw stars only at night
+    if (isNight) drawStars();
+
+    // Draw sun in daytime using filled, smooth midpoint circle
+    if (!isNight) {
+        glColor3f(1, 1, 0);
+        drawSunMidpoint(sunX, 85, 8);
+    }
+
+    // Draw moon in nighttime
+    if (isNight) {
+        glColor3f(1, 1, 1);
+        drawCircle(moonX, 85, 8);
+    }
+
+    // Draw mountains
+    drawMountains();
+
+    // Draw daytime cloud and birds
+    if (!isNight) {
+        drawCloud(cloudX, 85);
+        drawCloud(cloudX + 40, 75);
+
+        drawBird(birdX, 80);
+        drawBird(birdX + 20, 86);
+    }
+
+    // SOLID GRASS USING BRESENHAM
+    glColor3f(0.35f, 0.85f, 0.20f);
+    for (int y = 22; y <= 24; y++) {
+        drawLineBresenham(-100, y, 100, y);
+    }
+
+    // Draw houses
+    drawHouse(-75, 25);
+    drawHouse(75, 25);
+
+    // Draw trees
+    drawTree(-92, 25);
+    drawTree(-58, 25);
+    drawTree(58, 25);
+    drawTree(92, 25);
+
+    // Draw river
+    glColor3f(0.10f, 0.40f, 0.80f);
+    glBegin(GL_POLYGON);
+    glVertex2f(-100, -40);
+    glVertex2f(100, -40);
+    glVertex2f(100, 22);
+    glVertex2f(-100, 22);
+    glEnd();
+
+    // Draw waves using line segments
+    glColor3f(1, 1, 1);
+    for (float i = -100; i < 100; i += 6) {
+        float y = -10 + sin(i * 0.1f + waveOffset) * 2;
+        drawLineDDA(i, y, i + 3, y);
+    }
+
+    // Draw moving boats
+    for (int i = 0; i < 3; i++) {
+        glPushMatrix();
+        glTranslatef(boatX[i], boatY[i], 0);
+        drawBoat();
+        glPopMatrix();
+    }
+
+    // Draw road
+    glColor3f(0.18f, 0.18f, 0.18f);
+    glBegin(GL_POLYGON);
+    glVertex2f(-100, -100);
+    glVertex2f(100, -100);
+    glVertex2f(100, -40);
+    glVertex2f(-100, -40);
+    glEnd();
+
+    // Draw road middle divider
+    glColor3f(1, 1, 1);
+    for (int i = -100; i < 100; i += 15) {
+        drawLineDDA(i, -70, i + 9, -70);
+    }
+
+    // Draw cycle at current x position (middle of road in y)
+    drawCycle(cycleX, -65.0f);
+
+    glFlush();
+}
+
+
+
+//      UPDATE FUNCTION
+void update(int v)
+{
+    // Move boats
+    for (int i = 0; i < 3; i++)
+    {
+        boatX[i] += 0.25f;
+        if (boatX[i] > 120) boatX[i] = -120;
+    }
+
+    // Animate wave
+    waveOffset += 0.1f;
+
+    // Daytime movement
+    if (!isNight) {
+        cloudX += 0.2f;
+        if (cloudX > 120) cloudX = -120;
+
+        birdX += 0.5f;
+        if (birdX > 120) birdX = -120;
+
+        sunX += 0.18f;
+        if (sunX > 100) {
+            isNight = true;
+            moonX = -80;
+        }
+    }
+    else {
+        moonX += 0.1f;
+        if (moonX > 100) {
+            isNight = false;
+            sunX = -80;
+        }
+    }
+
+    glutPostRedisplay();
+    glutTimerFunc(16, update, 0);
+}
+
+// === SPECIAL KEY HANDLER FOR ARROW KEYS ===
+void handleSpecialKey(int key, int x, int y) {
+    switch (key) {
+    case GLUT_KEY_LEFT:
+        cycleX -= 2.0f;   // move left
+        break;
+    case GLUT_KEY_RIGHT:
+        cycleX += 2.0f;   // move right
+        break;
+    default:
+        break;
+    }
+
+    if (cycleX < -80.0f) cycleX = -80.0f;
+    if (cycleX >  80.0f) cycleX =  80.0f;
+
+    glutPostRedisplay();
+}
+
+
+//      INITIALIZATION FUNCTION
+void init() {
+    glClearColor(0, 0, 0, 0);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(-100, 100, -100, 100, -1, 1);
+    glPointSize(10.0f);
+}
+
+
+
+// ================= MAIN FUNCTION =================
+int main(int argc, char** argv)
+{
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
+    glutInitWindowSize(900, 700);
+    glutCreateWindow("Project Pera");
+
+    init();
+    glutDisplayFunc(display);
+    glutTimerFunc(16, update, 0);
+
+    // Register special key callback for arrow keys
+    glutSpecialFunc(handleSpecialKey);  // uses GLUT_KEY_LEFT/RIGHT[web:86][web:90]
+
+    glutMainLoop();
+    return 0;
+}
